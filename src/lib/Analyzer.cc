@@ -76,6 +76,41 @@ void IterativeModulePass::run(ModuleList &modules) {
 	}
 	OP << "\n";
 
+
+    // After doing initialization, we print the cast map
+    OP<< "CastMap Size: " << TypeCastMap.size() << "\n";
+    for (const auto &entry : TypeCastMap) {
+        OP << "Type: " << *entry.first << " -> {";
+        for (const auto &castType : entry.second) {
+            OP << *castType << ", ";
+        }
+        OP << "}\n";
+    }
+	OP << "\n";
+
+
+    OP << "Constant Type CastMap Size: " << ConstCastMap.size() << "\n";
+    for(const auto &entry : ConstCastMap) {
+        OP << "Type: " << *entry.first << " -> {";
+        for(const auto &func : entry.second) {
+            OP << func->getName() << ", ";
+        }
+        OP << "}\n";
+    }
+
+    // Print FptrOOBSet
+    OP << "FptrOOBSet Contents (" << FptrOOBCastSet.size() << " elements):\n";
+    for (const auto &elem : FptrOOBCastSet) {
+        OP << "\t" << *elem << "\n";
+    }
+
+    // Print StructOOBSet
+    OP << "StructOOBSet Contents (" << StructOOBCastSet.size() << " elements):\n";
+    for (const auto &elem : StructOOBCastSet) {
+        OP << "\t" << *elem << "\n";
+    }
+
+
 	unsigned iter = 0, changed = 1;
 	while (changed) {
 		++iter;

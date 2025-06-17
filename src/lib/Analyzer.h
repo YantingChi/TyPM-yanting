@@ -82,6 +82,10 @@ class IterativeModulePass {
 protected:
 	const char * ID;
 public:
+    unordered_map<Type* , set<Type*>> TypeCastMap; // is map has to be ordered? FIX ME here
+    unordered_map<FunctionType*, set<Function*>> ConstCastMap; // record bitcast that is enforced to a single function
+
+
 	IterativeModulePass(GlobalContext *Ctx_, const char *ID_)
 		: ID(ID_) { }
 
