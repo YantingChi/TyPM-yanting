@@ -7,6 +7,9 @@
 #include "Common.h"
 #include "Config.h"
 
+// Must define in the cc file! otherwise .h is included by multiple CC files, when compiling it yields problem
+set<User*> StructOOBCastSet; // record all casts in the global variable
+set<User*> FptrOOBCastSet;
 
 // Map from struct elements to its name
 static map<string, set<StringRef>>elementsStructNameMap;
@@ -37,7 +40,7 @@ string getFileName(DILocation *Loc, DISubprogram *SP) {
 		FN = string(LINUX_SOURCE_KASE) + "/" + FN;
 		//FN = string(FIREFOX_SOURCE) + "/" + FN;
 	} else {
-		OP << "== Warning: please specify the path of source code.";
+		// OP << "== Warning: please specify the path of source code.";
 	}
 
 	return FN;

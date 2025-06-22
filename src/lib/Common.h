@@ -61,7 +61,10 @@ using namespace std;
 
 
 extern cl::opt<unsigned> VerboseLevel;
-
+//  Yanting
+// Yanting Definition
+extern set<User*> StructOOBCastSet; // record all casts in the global variable
+extern set<User*> FptrOOBCastSet;
 //
 // Common functions
 //

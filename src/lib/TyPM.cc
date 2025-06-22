@@ -32,9 +32,10 @@
 #include <map>
 #include <vector>
 #include <iomanip>
-
 using namespace llvm;
-
+#define dbg \
+    if (false)  \
+    llvm::errs()
 //
 // Static variables
 //
@@ -238,11 +239,13 @@ bool isUnionType(Type *Ty)
 
     return false;
 }
-void TyPM::processCasts(set<User *> &CastSet, Module *M)
+void TyPM::processCasts(set<User *> &CastSet, Module *M, unordered_map<Type *, set<Type *>> &TypeCastMap, unordered_map<FunctionType *, set<Function *>> &ConstCastMap)
 {
-
+    OP << "Total of " << CastSet.size()
+       << " casts in module " << M->getName() << "\n";
     for (auto CO : CastSet)
     {
+        OP << *CO << "\n";
         Type *TyFrom = CO->getOperand(0)->getType();
         Type *TyTo = CO->getType();
 
@@ -252,13 +255,15 @@ void TyPM::processCasts(set<User *> &CastSet, Module *M)
 
         Type *ETyFrom = nullptr; // Element type from, depointerized
         Type *ETyTo = nullptr;   // Element type to, depointerized
-
-        do
+        ETyFrom = TyFrom->getPointerElementType();
+        ETyTo = TyTo->getPointerElementType();
+        while (ETyFrom->isPointerTy() && ETyTo->isPointerTy())
         {
-            ETyFrom = TyFrom->getPointerElementType();
-            ETyTo = TyTo->getPointerElementType();
-        } while (ETyFrom->isPointerTy() && ETyTo->isPointerTy());
+            ETyFrom = ETyFrom->getPointerElementType();
+            ETyTo = ETyTo->getPointerElementType();
+        };
 
+        dbg << "1\n";
         // Check if either type is a union
         bool fromIsUnion = isUnionType(ETyFrom);
         bool toIsUnion = isUnionType(ETyTo);
@@ -274,7 +279,6 @@ void TyPM::processCasts(set<User *> &CastSet, Module *M)
 
         if (ETyFrom && ETyTo)
         {
-
             // Check if one is a struct and the other is not.
             bool oneIsStruct = ETyFrom->isStructTy() || ETyTo->isStructTy();
             bool bothStruct = ETyFrom->isStructTy() && ETyTo->isStructTy();
@@ -308,7 +312,7 @@ void TyPM::processCasts(set<User *> &CastSet, Module *M)
         FFromTy = dyn_cast<FunctionType>(ETyFrom);
         FToTy = dyn_cast<FunctionType>(ETyTo);
 
-
+        dbg << "3\n";
         // Check if cast-to is constant
         if (FFromTy || FToTy)
         {
@@ -332,7 +336,7 @@ void TyPM::processCasts(set<User *> &CastSet, Module *M)
                 }
             }
         }
-        
+        dbg << "4\n";
     }
 }
 

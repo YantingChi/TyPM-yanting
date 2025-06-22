@@ -83,7 +83,7 @@ class TyPM : public MLTA {
 		void findCastsInGV(GlobalVariable *,
 				set<User *> &CastSet);
 		void findCastsInFunction(Function *, set<User *> &CastSet);
-		void processCasts(set<User *> &CastSet, Module *M);
+		void processCasts(set<User *> &CastSet, Module *M,unordered_map<Type* , set<Type*>> &TypeCastMap,unordered_map<FunctionType*, set<Function*>> &ConstCastMap);
 		
 		
 		// Analyze globals and function calls for potential types of
