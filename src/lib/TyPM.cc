@@ -241,12 +241,13 @@ bool isUnionType(Type *Ty)
 }
 void TyPM::processCasts(set<User *> &CastSet, Module *M, unordered_map<Type *, set<Type *>> &TypeCastMap, unordered_map<FunctionType *, set<Function *>> &ConstCastMap)
 {
-    OP << "Total of " << CastSet.size()
-       << " casts in module " << M->getName() << "\n";
+    // OP << "Total of " << CastSet.size()
+    //    << " casts in module " << M->getName() << "\n";
     for (auto CO : CastSet)
     {
-        OP << *CO << "\n";
         Type *TyFrom = CO->getOperand(0)->getType();
+
+
         Type *TyTo = CO->getType();
 
         // The following filters are a bit aggressive
@@ -322,6 +323,7 @@ void TyPM::processCasts(set<User *> &CastSet, Module *M, unordered_map<Type *, s
                 if (FToTy)
                 { // Ensure target is a function pointer
                     ConstCastMap[FToTy].insert(cast<Function>(CO->getOperand(0)));
+                    ConstCastSet.insert(CO);
                 }
                 else
                 {
@@ -333,6 +335,7 @@ void TyPM::processCasts(set<User *> &CastSet, Module *M, unordered_map<Type *, s
                 if (FToTy || FFromTy)
                 { // Ensure either is valid
                     TypeCastMap[FToTy].insert(FFromTy);
+                    TypeCastSet.insert(CO);
                 }
             }
         }

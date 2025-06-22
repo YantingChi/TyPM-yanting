@@ -9,7 +9,10 @@
 
 // Must define in the cc file! otherwise .h is included by multiple CC files, when compiling it yields problem
 set<User*> StructOOBCastSet; // record all casts in the global variable
-set<User*> FptrOOBCastSet;
+set<User*> FptrOOBCastSet; 
+set<User*> ConstCastSet;
+set<User*> TypeCastSet;
+
 
 // Map from struct elements to its name
 static map<string, set<StringRef>>elementsStructNameMap;

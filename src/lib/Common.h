@@ -65,6 +65,8 @@ extern cl::opt<unsigned> VerboseLevel;
 // Yanting Definition
 extern set<User*> StructOOBCastSet; // record all casts in the global variable
 extern set<User*> FptrOOBCastSet;
+extern set<User*> ConstCastSet;
+extern set<User*> TypeCastSet;
 //
 // Common functions
 //

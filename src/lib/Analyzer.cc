@@ -31,7 +31,6 @@
 #include "CallGraph.h"
 #include "Config.h"
 
-
 using namespace llvm;
 
 // Command line parameters.
@@ -44,64 +43,108 @@ cl::opt<unsigned> VerboseLevel(
 
 cl::opt<int> MLTA(
     "mlta",
-	cl::desc("Multi-layer type analysis for refining indirect-call \
+    cl::desc("Multi-layer type analysis for refining indirect-call \
 		targets"),
-	cl::NotHidden, cl::init(0));
+    cl::NotHidden, cl::init(0));
 
 cl::opt<int> TyPM(
     "typm",
-	cl::desc("Type-based dependence analysis for program modularization \
+    cl::desc("Type-based dependence analysis for program modularization \
 		targets"),
-	cl::NotHidden, cl::init(1));
+    cl::NotHidden, cl::init(1));
 GlobalContext GlobalCtx;
 
 cl::opt<int> PHASE(
     "phase",
-	cl::desc("How many iterations? \
+    cl::desc("How many iterations? \
 		targets"),
-	cl::NotHidden, cl::init(2));
+    cl::NotHidden, cl::init(2));
 
+// helper function to print source code information
+void printCommandLineSourceInfo(Value *V)
+{
+    Instruction *ParentInst = nullptr;
+        if (!isa<Instruction>(V)) {
+            for (auto *U : V->users()) {
+            if (auto *I = dyn_cast<Instruction>(U)) {
+                ParentInst = I;
+                break;
+            }
+            }
+        } else {
+            ParentInst = cast<Instruction>(V);
+        }
+    Instruction *I = ParentInst;
+    if (!I){
+        OP << "Value is not an instruction: " << *V << "\n";
+        return;}
 
-void IterativeModulePass::run(ModuleList &modules) {
+    DILocation *Loc = getSourceLocation(I);
+    if (!Loc){
+        OP << "No source location for instruction: " << *I << "\n";
+        return;}
 
-	ModuleList::iterator i, e;
-	OP << "[" << ID << "] Initializing " << modules.size() << " modules ";
-	bool again = true;
-	while (again) {
-		again = false;
-		for (i = modules.begin(), e = modules.end(); i != e; ++i) {
-			again |= doInitialization(i->first);
-			OP << ".";
-		}
-	}
-	OP << "\n";
+    unsigned LineNo = Loc->getLine();
+    std::string FN = getFileName(Loc);
+    // string line = getSourceLine(FN, LineNo);
+    FN = Loc->getFilename().str();
+    OP << "Source Code Info: " << FN << ":" << LineNo << " - " << *I << "\n";
+}
 
+void IterativeModulePass::run(ModuleList &modules)
+{
+
+    ModuleList::iterator i, e;
+    OP << "[" << ID << "] Initializing " << modules.size() << " modules ";
+    bool again = true;
+    while (again)
+    {
+        again = false;
+        for (i = modules.begin(), e = modules.end(); i != e; ++i)
+        {
+            again |= doInitialization(i->first);
+            OP << ".";
+        }
+    }
+    OP << "\n";
 
     // After doing initialization, we print the cast map
-    OP<< "CastMap Size: " << TypeCastMap.size() << "\n";
-    for (const auto &entry : TypeCastMap) {
-        OP << "Type: " << *entry.first << " -> {";
-        for (const auto &castType : entry.second) {
-            OP << *castType << ", ";
-        }
-        OP << "}\n";
+    // OP<< "CastMap Size: " << TypeCastMap.size() << "\n";
+    // for (const auto &entry : TypeCastMap) {
+    //     OP << "Type: " << *entry.first << " -> {";
+    //     for (const auto &castType : entry.second) {
+    //         OP << *castType << ", ";
+    //     }
+    //     OP << "}\n";
+    // }
+    // OP << "\n";
+
+    // OP << "Constant Type CastMap Size: " << ConstCastMap.size() << "\n";
+    // for(const auto &entry : ConstCastMap) {
+    //     OP << "Type: " << *entry.first << " -> {";
+    //     for(const auto &func : entry.second) {
+    //         OP << func->getName() << ", ";
+    //     }
+    //     OP << "}\n";
+    // }
+
+    OP << "ConstCastSet Contents (" << ConstCastSet.size() << " elements):\n";
+    for (const auto &elem : ConstCastSet)
+    {
+        printCommandLineSourceInfo(elem);
     }
-	OP << "\n";
 
-
-    OP << "Constant Type CastMap Size: " << ConstCastMap.size() << "\n";
-    for(const auto &entry : ConstCastMap) {
-        OP << "Type: " << *entry.first << " -> {";
-        for(const auto &func : entry.second) {
-            OP << func->getName() << ", ";
-        }
-        OP << "}\n";
+    OP << "TypeCastSet Contents (" << TypeCastSet.size() << " elements):\n";
+    for (const auto &elem : TypeCastSet)
+    {
+        printCommandLineSourceInfo(elem);
     }
 
     // Print FptrOOBSet
     OP << "FptrOOBSet Contents (" << FptrOOBCastSet.size() << " elements):\n";
-    for (const auto &elem : FptrOOBCastSet) {
-        OP << "\t" << *elem << "\n";
+    for (const auto &elem : FptrOOBCastSet)
+    {
+        printCommandLineSourceInfo(elem);
     }
 
     // Print StructOOBSet
@@ -110,124 +153,127 @@ void IterativeModulePass::run(ModuleList &modules) {
     //     OP << "\t" << *elem << "\n";
     // }
 
+    // unsigned iter = 0, changed = 1;
+    // while (changed) {
+    // 	++iter;
+    // 	changed = 0;
+    // 	unsigned counter_modules = 0;
+    // 	unsigned total_modules = modules.size();
+    // 	for (i = modules.begin(), e = modules.end(); i != e; ++i) {
+    // 		OP << "[" << ID << " / " << iter << "] ";
+    // 		OP << "[" << ++counter_modules << " / " << total_modules << "] ";
+    // 		OP << "[" << i->second << "]\n";
 
-	// unsigned iter = 0, changed = 1;
-	// while (changed) {
-	// 	++iter;
-	// 	changed = 0;
-	// 	unsigned counter_modules = 0;
-	// 	unsigned total_modules = modules.size();
-	// 	for (i = modules.begin(), e = modules.end(); i != e; ++i) {
-	// 		OP << "[" << ID << " / " << iter << "] ";
-	// 		OP << "[" << ++counter_modules << " / " << total_modules << "] ";
-	// 		OP << "[" << i->second << "]\n";
+    // 		bool ret = doModulePass(i->first);
+    // 		if (ret) {
+    // 			++changed;
+    // 			OP << "\t [CHANGED]\n";
+    // 		} else
+    // 			OP << "\n";
+    // 	}
+    // 	OP << "[" << ID << "] Updated in " << changed << " modules.\n";
+    // }
 
-	// 		bool ret = doModulePass(i->first);
-	// 		if (ret) {
-	// 			++changed;
-	// 			OP << "\t [CHANGED]\n";
-	// 		} else
-	// 			OP << "\n";
-	// 	}
-	// 	OP << "[" << ID << "] Updated in " << changed << " modules.\n";
-	// }
+    // OP << "[" << ID << "] Postprocessing ...\n";
+    // again = true;
+    // while (again) {
+    // 	again = false;
+    // 	for (i = modules.begin(), e = modules.end(); i != e; ++i) {
+    // 		// TODO: Dump the results.
+    // 		again |= doFinalization(i->first);
+    // 	}
+    // }
 
-	// OP << "[" << ID << "] Postprocessing ...\n";
-	// again = true;
-	// while (again) {
-	// 	again = false;
-	// 	for (i = modules.begin(), e = modules.end(); i != e; ++i) {
-	// 		// TODO: Dump the results.
-	// 		again |= doFinalization(i->first);
-	// 	}
-	// }
-
-	OP << "[" << ID << "] Done!\n\n";
+    OP << "[" << ID << "] Done!\n\n";
 }
 
-void PrintResults(GlobalContext *GCtx) {
+void PrintResults(GlobalContext *GCtx)
+{
 
-	int TotalTargets = 0;
-	for (auto IC : GCtx->IndirectCallInsts) {
-		TotalTargets += GCtx->Callees[IC].size();
-	}
-	float AveIndirectTargets = 0.0;
-	if (GCtx->NumValidIndirectCalls)
-		AveIndirectTargets =
-			(float)GCtx->NumIndirectCallTargets/GCtx->IndirectCallInsts.size();
+    int TotalTargets = 0;
+    for (auto IC : GCtx->IndirectCallInsts)
+    {
+        TotalTargets += GCtx->Callees[IC].size();
+    }
+    float AveIndirectTargets = 0.0;
+    if (GCtx->NumValidIndirectCalls)
+        AveIndirectTargets =
+            (float)GCtx->NumIndirectCallTargets / GCtx->IndirectCallInsts.size();
 
-	int totalsize = 0;
-	for (auto &curEle: GCtx->Callees) {
-		if (curEle.first->isIndirectCall()) {
-			totalsize += curEle.second.size();
-		}
-	}
-	OP << "\n@@ Total number of final callees: " << totalsize << "\n";
+    int totalsize = 0;
+    for (auto &curEle : GCtx->Callees)
+    {
+        if (curEle.first->isIndirectCall())
+        {
+            totalsize += curEle.second.size();
+        }
+    }
+    OP << "\n@@ Total number of final callees: " << totalsize << "\n";
 
-	OP<<"############## Result Statistics ##############\n";
-	cout<<"# Ave. Number of indirect-call targets: \t"<<std::setprecision(5)<<AveIndirectTargets<<"\n";
-	OP<<"# Number of indirect calls: \t\t\t"<<GCtx->IndirectCallInsts.size()<<"\n";
-	OP<<"# Number of indirect calls with targets: \t"<<GCtx->NumValidIndirectCalls<<"\n";
-	OP<<"# Number of indirect-call targets: \t\t"<<GCtx->NumIndirectCallTargets<<"\n";
-	OP<<"# Number of address-taken functions: \t\t"<<GCtx->AddressTakenFuncs.size()<<"\n";
-	OP<<"# Number of second layer calls: \t\t"<<GCtx->NumSecondLayerTypeCalls<<"\n";
-	OP<<"# Number of second layer targets: \t\t"<<GCtx->NumSecondLayerTargets<<"\n";
-	OP<<"# Number of first layer calls: \t\t\t"<<GCtx->NumFirstLayerTypeCalls<<"\n";
-	OP<<"# Number of first layer targets: \t\t"<<GCtx->NumFirstLayerTargets<<"\n";
-
+    OP << "############## Result Statistics ##############\n";
+    cout << "# Ave. Number of indirect-call targets: \t" << std::setprecision(5) << AveIndirectTargets << "\n";
+    OP << "# Number of indirect calls: \t\t\t" << GCtx->IndirectCallInsts.size() << "\n";
+    OP << "# Number of indirect calls with targets: \t" << GCtx->NumValidIndirectCalls << "\n";
+    OP << "# Number of indirect-call targets: \t\t" << GCtx->NumIndirectCallTargets << "\n";
+    OP << "# Number of address-taken functions: \t\t" << GCtx->AddressTakenFuncs.size() << "\n";
+    OP << "# Number of second layer calls: \t\t" << GCtx->NumSecondLayerTypeCalls << "\n";
+    OP << "# Number of second layer targets: \t\t" << GCtx->NumSecondLayerTargets << "\n";
+    OP << "# Number of first layer calls: \t\t\t" << GCtx->NumFirstLayerTypeCalls << "\n";
+    OP << "# Number of first layer targets: \t\t" << GCtx->NumFirstLayerTargets << "\n";
 }
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv)
+{
 
-	// Print a stack trace if we signal out.
-	sys::PrintStackTraceOnErrorSignal(argv[0]);
-	PrettyStackTraceProgram X(argc, argv);
+    // Print a stack trace if we signal out.
+    sys::PrintStackTraceOnErrorSignal(argv[0]);
+    PrettyStackTraceProgram X(argc, argv);
 
-	llvm_shutdown_obj Y;  // Call llvm_shutdown() on exit.
+    llvm_shutdown_obj Y; // Call llvm_shutdown() on exit.
 
-	cl::ParseCommandLineOptions(argc, argv, "global analysis\n");
-	SMDiagnostic Err;
+    cl::ParseCommandLineOptions(argc, argv, "global analysis\n");
+    SMDiagnostic Err;
 
-	// Loading modules
-	OP << "Total " << InputFilenames.size() << " file(s)\n";
+    // Loading modules
+    OP << "Total " << InputFilenames.size() << " file(s)\n";
 
-	for (unsigned i = 0; i < InputFilenames.size(); ++i) {
+    for (unsigned i = 0; i < InputFilenames.size(); ++i)
+    {
 
-		LLVMContext *LLVMCtx = new LLVMContext();
-		std::unique_ptr<Module> M = parseIRFile(InputFilenames[i], Err, *LLVMCtx);
+        LLVMContext *LLVMCtx = new LLVMContext();
+        std::unique_ptr<Module> M = parseIRFile(InputFilenames[i], Err, *LLVMCtx);
 
-		if (M == NULL) {
-			OP << argv[0] << ": error loading file '"
-				<< InputFilenames[i] << "'\n";
-			continue;
-		}
+        if (M == NULL)
+        {
+            OP << argv[0] << ": error loading file '"
+               << InputFilenames[i] << "'\n";
+            continue;
+        }
 
-		Module *Module = M.release();
-		StringRef MName = StringRef(strdup(InputFilenames[i].data()));
-		GlobalCtx.Modules.push_back(std::make_pair(Module, MName));
-		GlobalCtx.ModuleMaps[Module] = InputFilenames[i];
-	}
+        Module *Module = M.release();
+        StringRef MName = StringRef(strdup(InputFilenames[i].data()));
+        GlobalCtx.Modules.push_back(std::make_pair(Module, MName));
+        GlobalCtx.ModuleMaps[Module] = InputFilenames[i];
+    }
 
-	//
-	// Main workflow
-	//
+    //
+    // Main workflow
+    //
 
-	// Build global callgraph.
-	
-	ENABLE_MLTA = MLTA;
-	ENABLE_TYDM = TyPM;
-	MAX_PHASE_CG = PHASE;
-	if (!ENABLE_TYDM)
-		MAX_PHASE_CG = 1;
+    // Build global callgraph.
 
-	CallGraphPass CGPass(&GlobalCtx);
-	CGPass.run(GlobalCtx.Modules);
-	//CGPass.processResults();
+    ENABLE_MLTA = MLTA;
+    ENABLE_TYDM = TyPM;
+    MAX_PHASE_CG = PHASE;
+    if (!ENABLE_TYDM)
+        MAX_PHASE_CG = 1;
 
+    CallGraphPass CGPass(&GlobalCtx);
+    CGPass.run(GlobalCtx.Modules);
+    // CGPass.processResults();
 
-	// Print final results
-	PrintResults(&GlobalCtx);
+    // Print final results
+    PrintResults(&GlobalCtx);
 
-	return 0;
+    return 0;
 }
-
