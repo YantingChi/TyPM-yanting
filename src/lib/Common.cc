@@ -27,26 +27,35 @@ bool trimPathSlash(string &path, int slash) {
 }
 
 string getFileName(DILocation *Loc, DISubprogram *SP) {
-	string FN;
-	if (Loc)
-		FN = Loc->getFilename().str();
-	else if (SP)
-		FN = SP->getFilename().str();
-	else
-		return "";
+    string FN;
+    if (Loc) {
+        // Add null check and proper casting
+        if (DIScope *scope = Loc->getScope()) {
+            if (DIFile *file = scope->getFile()) {
+                FN = file->getFilename().str();
+            } else {
+                FN = Loc->getFilename().str();
+            }
+        } else {
+            FN = Loc->getFilename().str();
+        }
+    } else if (SP) {
+        FN = SP->getFilename().str();
+    } else {
+        return "";
+    }
 
-	int slashToTrim = 2;
-	char *user = getlogin();
-	if (strstr(user, "kjlu")) {
-		slashToTrim = 0;
-		trimPathSlash(FN, slashToTrim);
-		FN = string(LINUX_SOURCE_KASE) + "/" + FN;
-		//FN = string(FIREFOX_SOURCE) + "/" + FN;
-	} else {
-		// OP << "== Warning: please specify the path of source code.";
-	}
+    int slashToTrim = 2;
+    char *user = getlogin();
+    if (strstr(user, "kjlu")) {
+        slashToTrim = 0;
+        trimPathSlash(FN, slashToTrim);
+        FN = string(LINUX_SOURCE_KASE) + "/" + FN;
+    } else {
+        // OP << "== Warning: please specify the path of source code.";
+    }
 
-	return FN;
+    return FN;
 }
 
 /// Check if the value is a constant.

@@ -6,9 +6,13 @@
 #include "TyPM.h"
 #include "Config.h"
 #include <time.h>
+#include "DFA.h"
 
-class CallGraphPass : public virtual IterativeModulePass, public virtual TyPM
-{
+
+
+
+class CallGraphPass : public virtual IterativeModulePass, public virtual TyPM, public virtual DFAPass {
+
 
 private:
     //
@@ -18,6 +22,8 @@ private:
     // Index of the module
     int MIdx;
 
+    // Module_wised_castset
+    set<User *> CastToBeAnalyzed;
     //
     // Methods
     //
@@ -26,12 +32,15 @@ private:
     void PhaseMLTA(Function *F);
     void PhaseTyPM(Function *F);
 
+
+
+    // Build callgraph
 public:
     static int AnalysisPhase;
 
     CallGraphPass(GlobalContext *Ctx_)
         : IterativeModulePass(Ctx_, "CallGraph"),
-          TyPM(Ctx_)
+          TyPM(Ctx_), DFAPass()
     {
 
         LoadElementsStructNameMap(Ctx->Modules);

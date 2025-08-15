@@ -11,6 +11,8 @@ set (AnalyzerSourceCodes
 	MLTA.cc
 	TyPM.h
 	TyPM.cc
+    DFA.h
+    DFA.cc
 	)
 
 file(COPY configs/ DESTINATION configs)

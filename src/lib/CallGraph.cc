@@ -266,6 +266,10 @@ bool CallGraphPass::doInitialization(Module *M)
 
     set<User *> CastSet;
 
+    // Yanting: add to symbol table
+    buildGlobalSymbolTable(M);
+    
+    //
     //
     // Do something at the begining
     //
@@ -298,10 +302,18 @@ bool CallGraphPass::doInitialization(Module *M)
         if (GV->hasInitializer())
         {
 
+            // filter if GV is intrinsic
+            if (GV->getName().startswith("llvm.") || 
+                GV->getName().startswith("__llvm") || 
+                GV->hasSection() && (StringRef(GV->getSection()).startswith(".llvm") || StringRef(GV->getSection()).startswith(".discard."))) {
+                OP << "Skipping intrinsic global variable: " << GV->getName() << "\n";
+                continue;
+            }
+                
+            
             Type *ITy = GV->getInitializer()->getType();
             if (!ITy->isPointerTy() && !isContainerTy(ITy))
                 continue;
-
             // Ctx->Globals[GV->getGUID()] = GV;
 
             // Parse the initializer
@@ -311,7 +323,8 @@ bool CallGraphPass::doInitialization(Module *M)
             typeConfineInInitializer(GV);
 
             // Collect all casts in the global variable
-            findCastsInGV(GV, CastSet);
+            findCastsInGV(GV, CastSet,BitCastInstMap);
+            
         }
     }
 
@@ -367,10 +380,13 @@ bool CallGraphPass::doInitialization(Module *M)
         typeConfineInFunction(&F);
 
         // Collect all casts in the function
-        findCastsInFunction(&F, CastSet);
+        findCastsInFunction(&F, CastSet,BitCastInstMap);
 
         // Handle casts
-        processCasts(CastSet, M, TypeCastMap, ConstCastMap);
+        
+        
+
+        // Yanting: analyze casts
 
         // Collect all stores against fields of composite types in the
         // function
@@ -379,13 +395,14 @@ bool CallGraphPass::doInitialization(Module *M)
         // Collection allocations of critical data structures
         findTargetAllocInFunction(&F);
     }
-
+    // Any bugs for put the processcasts outside the loop?
+    processCasts(CastSet, M, TypeCastMap, ConstCastMap, CastToBeAnalyzed);
     //
     // Do something at the end of last module
     //
     if (Ctx->Modules.size() == MIdx)
     {
-
+        
         if (ENABLE_MLTA > 1)
         {
             // Map the declaration functions to actual ones
@@ -427,6 +444,7 @@ bool CallGraphPass::doInitialization(Module *M)
         }
 
         MIdx = 0;
+        analyze(CastToBeAnalyzed,BitCastInstMap);
     }
 
     return false;

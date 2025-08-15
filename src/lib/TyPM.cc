@@ -25,7 +25,7 @@
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/CFG.h"
-
+#include "llvm/IR/IntrinsicInst.h"
 #include "Common.h"
 #include "CallGraph.h"
 
@@ -124,15 +124,15 @@ void TyPM::addGVToModuleType(Type *Ty, GlobalVariable *GV, Module *M)
 /////////////////////////////////////////////////////////////////////
 
 void TyPM::findCastsInGV(GlobalVariable *GV,
-                         set<User *> &CastSet)
+                         set<User *> &CastSet,DenseMap<User*, User*> &BitCastInstMap)
 {
 
     Constant *Ini = GV->getInitializer();
     if (!Ini)
         return;
-    if (!isa<ConstantAggregate>(Ini))
-        return;
-
+    if (!isa<ConstantAggregate>(Ini)){OP  << "FILTERED OUT: " << *Ini << "\n"; return;} // Skip non-aggregate constants
+        // Filtered some, too restrictive thus might miss cases.
+        // But actually filtered out "EXPORT SYMBOL" cases.
     list<User *> LU;
     LU.push_back(Ini);
     set<Value *> Visited;
@@ -165,6 +165,7 @@ void TyPM::findCastsInGV(GlobalVariable *GV,
 
                     // Record the cast
                     CastSet.insert(CO);
+                    BitCastInstMap.insert(make_pair(CO, GV));
 
                     User *OU = dyn_cast<User>(CO->getOperand(0));
                     LU.push_back(OU);
@@ -190,19 +191,26 @@ void TyPM::findCastsInGV(GlobalVariable *GV,
     }
 }
 
+
 void TyPM::findCastsInFunction(Function *F,
-                               set<User *> &CastSet)
+                               set<User *> &CastSet,DenseMap<User*, User*> &BitCastInstMap)
 {
 
     for (inst_iterator i = inst_begin(F), e = inst_end(F);
          i != e; ++i)
     {
+
         Instruction *I = &*i;
+
+        // Skip LLVM intrinsics and special LLVM globals
+        if (isa<IntrinsicInst>(I))
+            continue;
 
         if (CastInst *CastI = dyn_cast<CastInst>(I))
         {
             // Record the cast, handle later
             CastSet.insert(CastI);
+            BitCastInstMap.insert(make_pair(CastI, I));
         }
 
         // Operands of instructions can be BitCastOperator
@@ -213,6 +221,7 @@ void TyPM::findCastsInFunction(Function *F,
             if (BitCastOperator *CO = dyn_cast<BitCastOperator>(*OI))
             {
                 CastSet.insert(CO);
+                BitCastInstMap.insert(make_pair(CO, I));
             }
         }
     }
@@ -239,14 +248,13 @@ bool isUnionType(Type *Ty)
 
     return false;
 }
-void TyPM::processCasts(set<User *> &CastSet, Module *M, unordered_map<Type *, set<Type *>> &TypeCastMap, unordered_map<FunctionType *, set<Function *>> &ConstCastMap)
+void TyPM::processCasts(set<User *> &CastSet, Module *M, unordered_map<Type *, set<Type *>> &TypeCastMap, unordered_map<FunctionType *, set<Function *>> &ConstCastMap, set<User*> &CastToBeAnalyzed)
 {
-    // OP << "Total of " << CastSet.size()
-    //    << " casts in module " << M->getName() << "\n";
+    
+    
     for (auto CO : CastSet)
     {
         Type *TyFrom = CO->getOperand(0)->getType();
-
 
         Type *TyTo = CO->getType();
 
@@ -272,7 +280,7 @@ void TyPM::processCasts(set<User *> &CastSet, Module *M, unordered_map<Type *, s
         // If either type is a union, we need special handling
         if (fromIsUnion || toIsUnion)
         {
-            // Mark as all valid
+            // Mark as all valid, Yanting  TODO
             continue;
         }
 
@@ -292,17 +300,19 @@ void TyPM::processCasts(set<User *> &CastSet, Module *M, unordered_map<Type *, s
             bool etyToIsI8 = ETyTo->isIntegerTy(8) ||
                              (ETyTo->isPointerTy() &&
                               ETyTo->getPointerElementType()->isIntegerTy(8));
-            bool mixI8AndFunc = (etyFromIsI8 && ETyTo->isFunctionTy()) ||
-                                (etyToIsI8 && ETyFrom->isFunctionTy());
+            bool mixI8AndFunc = //(etyFromIsI8 && ETyTo->isFunctionTy()) ||
+                                (etyToIsI8 && ETyFrom->isFunctionTy()); // We only care about cast from fptr to i8*
 
             if (structMismatch)
             {
                 StructOOBCastSet.insert(CO); // need assignment
                 continue;
             }
+
             if (mixI8AndFunc)
             {
                 FptrOOBCastSet.insert(CO);
+                CastToBeAnalyzed.insert(CO);
                 continue;
             }
         }
