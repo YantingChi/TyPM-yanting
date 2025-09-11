@@ -44,7 +44,16 @@ CastAnalysisResult DFAPass::analyzeValueFlow(Value *startValue,
     return result;
 
   PointerType *srcPtrType = cast<PointerType>(srcType);
-  Type *pointeeType = srcPtrType->getPointerElementType();
+
+  // Two layered function pointer problem
+  Type *pointeeType=srcPtrType;
+  while(pointeeType){
+    if(pointeeType->isPointerTy()){
+      pointeeType=cast<PointerType>(pointeeType)->getPointerElementType();
+    }else{
+      break;
+    }
+  }
   if (!pointeeType->isFunctionTy())
     return result;
 

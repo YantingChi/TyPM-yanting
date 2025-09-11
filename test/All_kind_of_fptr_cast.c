@@ -3,6 +3,55 @@
 #include <stdint.h>
 #include <stddef.h>
 
+
+void   foo_int0(int);
+double bar_dbl(double);
+
+void foo_int0(int a){
+    // Dummy function to demonstrate casting
+    printf("foo_int called with %d\n", a);
+    return ;
+}
+
+double bar_dbl(double b){
+    // Dummy function to demonstrate casting
+    printf("bar_dbl called with %f\n", b);
+    return b;
+}
+
+typedef void (*fn_int_t1)(int);
+typedef double (*fn_dbl_t1)(double);
+
+// Global function pointer variables demonstrating casting
+fn_int_t1 global_f_int = &foo_int0;
+fn_dbl_t1 global_f_dbl = (fn_dbl_t1)&foo_int0;  // bitcast at initialization
+
+// Global variables for function pointer to integer conversion
+uintptr_t global_f_addr = (uintptr_t)&bar_dbl;  // ptrtoint at global scope
+fn_dbl_t1 global_f_from_int = (fn_dbl_t1)0x12345678;  // inttoptr from constant
+
+// Struct containing function pointer casts
+struct fp_container {
+    fn_int_t1 func_int;
+    fn_dbl_t1 func_dbl_cast;      // will hold a cast function pointer
+    uintptr_t func_as_int;       // function pointer converted to integer
+    fn_dbl_t1 func_from_int;      // function pointer from integer cast
+};
+
+// Global struct instances with function pointer casting
+struct fp_container global_fp_struct = {
+    .func_int = &foo_int0,
+    .func_dbl_cast = (fn_dbl_t1)&foo_int0,        // bitcast in struct initializer
+    .func_as_int = (uintptr_t)&bar_dbl,         // ptrtoint in struct initializer
+    .func_from_int = (fn_dbl_t1)0xDEADBEEF       // inttoptr from constant
+};
+
+// Array of structs with function pointer casts
+struct fp_container global_fp_array[] = {
+    { &foo_int0, (fn_dbl_t1)&foo_int0, (uintptr_t)&bar_dbl, (fn_dbl_t1)0x1000 },
+    { &foo_int0, (fn_dbl_t1)&bar_dbl, (uintptr_t)&foo_int0, (fn_dbl_t1)0x2000 }
+};
+
 // --------------------------------------------------------
 //  helper functions with different signatures
 // --------------------------------------------------------
