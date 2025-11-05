@@ -31,6 +31,7 @@
 #include <map>
 #include <pthread.h>
 #include <type_traits>
+#include <unordered_set>
 #include <vector>
 
 #include "CallGraph.h"
@@ -49,50 +50,150 @@ int CallGraphPass::AnalysisPhase = 1;
 //
 list<typeidx_t> TyChain;
 bool Complete = true;
-
+std::unordered_map<size_t, bool> structFptrCache;
 
 
 bool aggresiveCheckIfFptr(Type *parType){
-  StructType* sty= dyn_cast<StructType>(parType);
+  static std::unordered_set<size_t> visiting; // Track currently visiting types to prevent infinite recursion
+  
   // Check if the smaller struct has function pointer fields recursively
+  // Global hash table for struct function pointer status
+
+  // If not in cache, compute the result
   std::function<bool(Type*)> hasRecursiveFunctionPointer = [&](Type* ty) -> bool {
     if (!ty) return false;
-    
-    // If it's a pointer type, get the pointed-to type
-    if (ty->isPointerTy()) {
-      // For opaque pointers in newer LLVM, we can't easily get the pointee type
-      // so we'll use string representation to check if it's a function pointer
-      std::string typeStr;
-      llvm::raw_string_ostream stream(typeStr);
-      ty->print(stream);
-      stream.flush();
-      
-      // Check if it's a function pointer by looking for function signature pattern
-      if (typeStr.find("(") != std::string::npos && typeStr.find(")*") != std::string::npos) {
-        return true;
-      }
-      return false;
-    }
     
     // If it's a function type
     if (ty->isFunctionTy()) {
       return true;
     }
     
+    // If it's a pointer type, check if it's a function pointer
+    if (ty->isPointerTy()) {
+      // Use string representation to check if it's a function pointer
+      std::string typeStr;
+      llvm::raw_string_ostream stream(typeStr);
+      ty->print(stream);
+      stream.flush();
+      
+      // More robust function pointer detection
+      if (typeStr.find("(") != std::string::npos && 
+          (typeStr.find(")*") != std::string::npos || typeStr.find(") *") != std::string::npos)) {
+        return true;
+      }
+      
+      // For struct pointers, we don't recursively check the pointee
+      // as that would lead to infinite recursion with self-referential structs
+      // return false;
+      if(ty->getPointerElementType()){
+        hasRecursiveFunctionPointer(ty->getPointerElementType());
+      }
+    }
+    
     // If it's a struct type, check all its fields recursively
     if (StructType* structTy = dyn_cast<StructType>(ty)) {
+      // Skip opaque structs
+      if (structTy->isOpaque()) {
+        // OP << "Skipping opaque struct type: " << *structTy << "\n";
+        return false;
+      }
+      
+      size_t structKey = typeHash(structTy);
+      
+      // Check cache first
+      auto it = structFptrCache.find(structKey);
+      if (it != structFptrCache.end()) {
+        // OP << "cached result found for struct type: " << *structTy << "\n";
+        return it->second;
+      }
+      
+      // Prevent infinite recursion
+      if (visiting.find(structKey) != visiting.end()) {
+        // OP << "Already visiting struct type: " << *structTy << ", skipping to prevent recursion.\n";
+        return false; // Already visiting this struct in the current call stack
+      }
+      
+      visiting.insert(structKey);
+      // OP << "Checking struct type: " << *structTy << "\n";
+      
+      bool hasFunc = false;
       for (unsigned i = 0; i < structTy->getNumElements(); ++i) {
         Type* fieldType = structTy->getElementType(i);
+        // OP << "Check Field " << i << " type: " << *fieldType << "\n";
+        
+        // Recursive check
         if (hasRecursiveFunctionPointer(fieldType)) {
-          return true;
+          // OP << "Function pointer found in field " << i << " of struct " << *structTy << "\n";
+          hasFunc = true;
+          break;
         }
       }
+      
+      visiting.erase(structKey);
+      structFptrCache[structKey] = hasFunc; // Cache the result
+      return hasFunc;
     }
     
     return false;
   };
 
-  return hasRecursiveFunctionPointer(sty);
+  return hasRecursiveFunctionPointer(parType);
+}
+
+
+
+
+
+static bool isMemcpyLikeIntrinsic(const CallBase *CB, uint64_t &BytesOut) {
+  // 识别 llvm.memcpy/memmove/memset 及其 atomic/inline 变体
+  BytesOut = 0;
+  const Function *Callee = CB->getCalledFunction();
+  if (!Callee || !Callee->isIntrinsic()) return false;
+  auto IID = CB->getIntrinsicID();
+
+  auto getConstLen = [&](unsigned OpNo) -> uint64_t {
+    if (auto *Len = dyn_cast<ConstantInt>(CB->getArgOperand(OpNo)))
+      return Len->getZExtValue();
+    return 0;
+  };
+
+  switch (IID) {
+    case Intrinsic::memcpy:
+    case Intrinsic::memcpy_inline:
+    case Intrinsic::memcpy_element_unordered_atomic:
+      BytesOut = getConstLen(2);
+      return true;
+    case Intrinsic::memmove:
+    case Intrinsic::memmove_element_unordered_atomic:
+      BytesOut = getConstLen(2);
+      return true;
+    case Intrinsic::memset:
+    case Intrinsic::memset_element_unordered_atomic:
+      BytesOut = getConstLen(2);
+      return true;
+    default:
+      return false;
+  }
+}
+
+static bool isMemcpyLikeLibcallName(StringRef N) {
+  // libc/平台/fortify/历史别名白名单（可扩展）
+  // 仅做“名字命中”，并不保证完全等价 memcpy 语义
+  static const char *Names[] = {
+    "memcpy","memmove","memset",
+    "mempcpy","memccpy",
+    "memcpy_s","memmove_s","memset_s",
+    "__memcpy_chk","__memmove_chk","__memset_chk","__mempcpy_chk",
+    "bcopy","bzero",
+    "__aeabi_memcpy","__aeabi_memcpy4","__aeabi_memcpy8",
+    "__aeabi_memmove","__aeabi_memclr","__aeabi_memset"
+  };
+  for (auto *S : Names)
+    if (N.equals(S)) return true;
+  // glibc IFUNC 族：__memcpy_avx2_erms 等，统一以前缀粗略匹配
+  if (N.startswith("__memcpy_") || N.startswith("__memmove_") || N.startswith("__memset_"))
+    return true;
+  return false;
 }
 
 
@@ -108,42 +209,28 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
 
       // Detect the existence of these functions
       // --- Memory copy function detection example ---
-      static const std::set<std::string> MemCopyFuncNames = {
-          "memcpy",
-          "memmove",
-          "memcpy_and_pad",
-          "copy_kernel_nofault",
-          "copy_to_kernel_nofault",
-          "probe_kernel_read",
-          "probe_kernel_write",
-          "copy_page",
-          "memcpy_from_page",
-          "memcpy_to_page",
-          "folio_copy"
-          // Add more variants as needed
-      };
+      // static const std::set<std::string> MemCopyFuncNames = {
+      //     "memcpy",
+      //     "memmove",
+      //     "memcpy_and_pad",
+      //     "copy_kernel_nofault",
+      //     "copy_to_kernel_nofault",
+      //     "probe_kernel_read",
+      //     "probe_kernel_write",
+      //     "copy_page",
+      //     "memcpy_from_page",
+      //     "memcpy_to_page",
+      //     "folio_copy",
+      //     "strcpy",
+      //     "strncpy"
+      //     // Add more variants as needed
+      //     // "other memory copy names", look into the .h file. Define in the same place
+      // }; // not complete but quite usual
 
       StringRef FName = F->getName();
       // Direct name match
+      ifMemCopy =  isMemcpyLikeLibcallName(FName) || isMemcpyLikeIntrinsic(CI, *(new uint64_t()));
 
-      if (MemCopyFuncNames.count(FName.str()) > 0) {
-        OP << "[MemCopy] Found: " << FName << "\n";
-        ifMemCopy = true;
-      }
-      // Fuzzy match for variants
-      if (FName.contains("memcpy")) {
-        OP << "[MemCopy Variant] Found: " << FName << "\n";
-        ifMemCopy = true;
-      }
-      // LLVM intrinsic check
-      if (F->isIntrinsic()) {
-        auto IID = F->getIntrinsicID();
-        if (IID == Intrinsic::memcpy || IID == Intrinsic::memmove) {
-          OP << "[LLVM Intrinsic MemCopy] Found: " << FName << "\n";
-          ifMemCopy = true;
-        }
-      }
-    }
 
     if (ifMemCopy) {
       OP << "\n\n-------- [MemCopy] Found memory copy instruction: --------"
@@ -177,6 +264,8 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
         // for (auto TyIdx : TyChain_dest) {
         //   OP << *(TyIdx.first) << " , Idx: " << TyIdx.second << " <- ";
         // } // for dest
+
+
 
         // OP << "\n";
         Type *destType = dest->getType(); // Default to the original type
@@ -313,6 +402,16 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
           OP << "[Src ]  " << *normalizedSrcType << "\n";
 
 
+          // check if any of them are opaque pointer
+          // Check for opaque struct types
+          if (normalizedDestType->isStructTy() && dyn_cast<StructType>(normalizedDestType)->isOpaque()) {
+            OP << "🚨[CRITICAL] Exceptional condition: destination type is an opaque struct\n";
+            continue;
+          }
+          if (normalizedSrcType->isStructTy() && dyn_cast<StructType>(normalizedSrcType)->isOpaque()) {
+            OP << "🚨[CRITICAL] Exceptional condition: source type is an opaque struct\n";
+            continue;
+          }
 
           // Special case: Check for struct-to-struct type mismatch
           //  (potential type confusion)

@@ -31,6 +31,8 @@ class CallGraphPass :
 		// Memory analysis methods
 		void checkMemoryRelatedInsts_MLTA(Function *F, Module *M);
 
+		// CHECKED STRUCTS
+		map<string, StructType*> StructNameTypeMap;
 
 	public:
 		static int AnalysisPhase;
