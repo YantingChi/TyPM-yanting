@@ -244,254 +244,254 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
       } else {
         OP << "No debug location available\n";
       }
-      CallInst *memCopyCall = dyn_cast<CallInst>(I);
-      if (memCopyCall && memCopyCall->getNumOperands() >= 2) {
-        // Get first two parameters (dest and src)
-        Value *dest = memCopyCall->getOperand(0);
-        Value *src = memCopyCall->getOperand(1);
-        OP << "[dest] \t:" << *dest << "\n";
-        OP << "[src ] \t:" << *src << "\n";
+      // CallInst *memCopyCall = dyn_cast<CallInst>(I);
+      // if (memCopyCall && memCopyCall->getNumOperands() >= 2) {
+      //   // Get first two parameters (dest and src)
+      //   Value *dest = memCopyCall->getOperand(0);
+      //   Value *src = memCopyCall->getOperand(1);
+      //   OP << "[dest] \t:" << *dest << "\n";
+      //   OP << "[src ] \t:" << *src << "\n";
 
-        // for dest
-        list<typeidx_t> TyChain_dest;
-        bool Complete_dest = true;
-        getBaseTypeChain(TyChain_dest, dest, Complete_dest);
+      //   // for dest
+      //   list<typeidx_t> TyChain_dest;
+      //   bool Complete_dest = true;
+      //   getBaseTypeChain(TyChain_dest, dest, Complete_dest);
 
-        list<typeidx_t> TyChain_src;
-        bool Complete_src = true;
-        getBaseTypeChain(TyChain_src, src, Complete_src);
-        // OP << "[Dest Type Chain] ";
-        // for (auto TyIdx : TyChain_dest) {
-        //   OP << *(TyIdx.first) << " , Idx: " << TyIdx.second << " <- ";
-        // } // for dest
-
-
-
-        // OP << "\n";
-        Type *destType = dest->getType(); // Default to the original type
-        if (!TyChain_dest.empty() && TyChain_dest.front().first) {
-          if (StructType *sty =
-                  dyn_cast<StructType>(TyChain_dest.front().first)) {
-            unsigned int fieldIdx = TyChain_dest.front().second;
-            if (fieldIdx == 0) {
-              destType = sty;
-            } else if (fieldIdx < sty->getNumElements()) {
-              Type *desttype = sty->getElementType(fieldIdx);
-              OP << "Field type of dest: " << *desttype << "\n";
-              destType = desttype; // Update destType to the field type
-            } else {
-              OP << "Warning: Field index " << fieldIdx
-                 << " out of range for struct with " << sty->getNumElements()
-                 << " elements\n";
-            }
-          }
-        }
-
-        // OP << "[Src Type Chain] ";
-        // for (auto TyIdx : TyChain_src) {
-        //   OP << *(TyIdx.first) << " , Idx: " << TyIdx.second << " <- ";
-        // }
-        // OP << "\n";
-        Type *srcType = src->getType(); // Default to the original type
-        if (!TyChain_src.empty() && TyChain_src.front().first) {
-          if (StructType *sty =
-                  dyn_cast<StructType>(TyChain_src.front().first)) {
-            unsigned int fieldIdx = TyChain_src.front().second;
-            if (fieldIdx == 0) {
-              srcType = sty;
-            } else if (fieldIdx < sty->getNumElements()) {
-              Type *srctype = sty->getElementType(fieldIdx);
-              OP << "Field type of src: " << *srctype << "\n";
-              srcType = srctype; // Update srcType to the field type
-            } else {
-              OP << "Warning: Field index " << fieldIdx
-                 << " out of range for struct with " << sty->getNumElements()
-                 << " elements\n";
-            }
-          }
-        }
-
-        // Normalize types to ensure consistent comparison
-        auto normalizeType = [](Type *type) -> Type * {
-          if (!type)
-            return nullptr;
-
-          // If it's a pointer to struct, try to get the struct type
-          if (type->isPointerTy()) {
-            // For opaque pointers, we can't easily get the pointed-to type
-            // so we'll handle this in a different way - check if it's a
-            // struct pointer
-            // by examining the context or using the information we already
-            // have
-            return type; // Keep as pointer type for now
-          }
-
-          // If it's already a struct type, return as is
-          if (type->isStructTy()) {
-            return type;
-          }
-
-          return type;
-        };
-
-        Type *normalizedDestType = normalizeType(destType);
-        Type *normalizedSrcType = normalizeType(srcType);
-
-        // Enhanced type comparison that handles both struct types and
-        // struct pointers
-        auto typesMatch = [](Type *type1, Type *type2) -> bool {
-          if (!type1 || !type2)
-            return false;
-
-          // Direct match
-          if (type1 == type2)
-            return true;
-
-          // Handle struct vs struct* cases
-          if (type1->isStructTy() && type2->isPointerTy()) {
-            // Can't safely get pointee type in newer LLVM, so we use
-            // string comparison
-            std::string type1Str, type2Str;
-            llvm::raw_string_ostream stream1(type1Str), stream2(type2Str);
-            type1->print(stream1);
-            type2->print(stream2);
-
-            // Check if type2 is a pointer to type1
-            return type2Str.find(type1Str + "*") != std::string::npos;
-          }
-
-          if (type2->isStructTy() && type1->isPointerTy()) {
-            // Check if type1 is a pointer to type2
-            std::string type1Str, type2Str;
-            llvm::raw_string_ostream stream1(type1Str), stream2(type2Str);
-            type1->print(stream1);
-            type2->print(stream2);
-
-            return type1Str.find(type2Str + "*") != std::string::npos;
-          }
-
-          return false;
-        };
-
-        //   totalMemCopyCalls++;
-
-        // Check what types we actually found (use normalized types)
-        bool destIsStruct =
-            normalizedDestType && normalizedDestType->isStructTy();
-        bool srcIsStruct = normalizedSrcType && normalizedSrcType->isStructTy();
-
-        if (destIsStruct && srcIsStruct) {
-          // bothStructCases++;
-          OP << "[BOTH STRUCTS] "; // << bothStructCases << "/" <<
-          // totalMemCopyCalls << "\n";
-        } else if (destIsStruct || srcIsStruct) {
-          // oneStructCases++;
-          OP << "[ONE STRUCT] Case "; // << oneStructCases << "/" <<
-          // totalMemCopyCalls << "\n";
-        } else {
-          // noStructCases++;
-          OP << "[NO STRUCTS] Case "; // << noStructCases << "/" <<
-          // totalMemCopyCalls << "\n";
-        }
-
-        if (normalizedDestType && normalizedSrcType &&
-            normalizedDestType->isStructTy() &&
-            normalizedSrcType->isStructTy()) {
-          OP << " Both dest and src are struct types:\n";
-          OP << "[Dest] " << *normalizedDestType << "\n";
-          OP << "[Src ]  " << *normalizedSrcType << "\n";
+      //   list<typeidx_t> TyChain_src;
+      //   bool Complete_src = true;
+      //   getBaseTypeChain(TyChain_src, src, Complete_src);
+      //   // OP << "[Dest Type Chain] ";
+      //   // for (auto TyIdx : TyChain_dest) {
+      //   //   OP << *(TyIdx.first) << " , Idx: " << TyIdx.second << " <- ";
+      //   // } // for dest
 
 
-          // check if any of them are opaque pointer
-          // Check for opaque struct types
-          if (normalizedDestType->isStructTy() && dyn_cast<StructType>(normalizedDestType)->isOpaque()) {
-            OP << "🚨[CRITICAL] Exceptional condition: destination type is an opaque struct\n";
-            continue;
-          }
-          if (normalizedSrcType->isStructTy() && dyn_cast<StructType>(normalizedSrcType)->isOpaque()) {
-            OP << "🚨[CRITICAL] Exceptional condition: source type is an opaque struct\n";
-            continue;
-          }
 
-          // Special case: Check for struct-to-struct type mismatch
-          //  (potential type confusion)
-          if (!typesMatch(normalizedDestType, normalizedSrcType)) {
+      //   // OP << "\n";
+      //   Type *destType = dest->getType(); // Default to the original type
+      //   if (!TyChain_dest.empty() && TyChain_dest.front().first) {
+      //     if (StructType *sty =
+      //             dyn_cast<StructType>(TyChain_dest.front().first)) {
+      //       unsigned int fieldIdx = TyChain_dest.front().second;
+      //       if (fieldIdx == 0) {
+      //         destType = sty;
+      //       } else if (fieldIdx < sty->getNumElements()) {
+      //         Type *desttype = sty->getElementType(fieldIdx);
+      //         OP << "Field type of dest: " << *desttype << "\n";
+      //         destType = desttype; // Update destType to the field type
+      //       } else {
+      //         OP << "Warning: Field index " << fieldIdx
+      //            << " out of range for struct with " << sty->getNumElements()
+      //            << " elements\n";
+      //       }
+      //     }
+      //   }
 
-            // exceptional condition
-            // i) one is the son of the other
-            int fieldIdx1 = TyChain_src.front().second;
-            int fieldIdx2 = TyChain_dest.front().second;
-            StructType* sty_src=dyn_cast<StructType>(normalizedSrcType);
-            StructType* sty_dest=dyn_cast<StructType>(normalizedDestType);
-            if (fieldIdx1 == 0) {
-              // dest might be son of src
-              if (normalizedDestType == sty_src->getElementType(0)) {
-                OP << "⚠️  Exceptional condition: dest is son of src\n";
-                continue;
-              }
-            }
-            if (fieldIdx2 == 0) {
-              // src might be son of dest
-              if (normalizedSrcType == sty_dest->getElementType(0)) {
-                OP << "⚠️  Exceptional condition: src is son of dest\n";
-                continue;
-              }
-              // condition 2 one of the structs do not have fptr field.
-              if(!aggresiveCheckIfFptr(normalizedSrcType) && !aggresiveCheckIfFptr(normalizedDestType)){
-                OP << "⚠️  Exceptional condition: one struct does not have fptr "
-                      "field\n";
-                continue;
-              }
-              // condition 3 if struct type1 and struct type2 have the exactly
-              // same definition, every field is identical
-                StructType *st1 = dyn_cast<StructType>(normalizedSrcType);
-                StructType *st2 = dyn_cast<StructType>(normalizedDestType);
-                if (st1->getNumElements() == st2->getNumElements()) {
-                  bool allFieldsMatch = true;
-                  for (unsigned int idx = 0; idx < st1->getNumElements();
-                       idx++) {
-                    if (st1->getElementType(idx) != st2->getElementType(idx)) {
-                      allFieldsMatch = false;
-                      break;
-                    }
-                  }
-                  if (allFieldsMatch) {
-                    OP << "⚠️  Exceptional condition: both struct types have "
-                          "identical definitions\n";
-                    continue;
-                  }
-                }
+      //   // OP << "[Src Type Chain] ";
+      //   // for (auto TyIdx : TyChain_src) {
+      //   //   OP << *(TyIdx.first) << " , Idx: " << TyIdx.second << " <- ";
+      //   // }
+      //   // OP << "\n";
+      //   Type *srcType = src->getType(); // Default to the original type
+      //   if (!TyChain_src.empty() && TyChain_src.front().first) {
+      //     if (StructType *sty =
+      //             dyn_cast<StructType>(TyChain_src.front().first)) {
+      //       unsigned int fieldIdx = TyChain_src.front().second;
+      //       if (fieldIdx == 0) {
+      //         srcType = sty;
+      //       } else if (fieldIdx < sty->getNumElements()) {
+      //         Type *srctype = sty->getElementType(fieldIdx);
+      //         OP << "Field type of src: " << *srctype << "\n";
+      //         srcType = srctype; // Update srcType to the field type
+      //       } else {
+      //         OP << "Warning: Field index " << fieldIdx
+      //            << " out of range for struct with " << sty->getNumElements()
+      //            << " elements\n";
+      //       }
+      //     }
+      //   }
+
+      //   // Normalize types to ensure consistent comparison
+      //   auto normalizeType = [](Type *type) -> Type * {
+      //     if (!type)
+      //       return nullptr;
+
+      //     // If it's a pointer to struct, try to get the struct type
+      //     if (type->isPointerTy()) {
+      //       // For opaque pointers, we can't easily get the pointed-to type
+      //       // so we'll handle this in a different way - check if it's a
+      //       // struct pointer
+      //       // by examining the context or using the information we already
+      //       // have
+      //       return type; // Keep as pointer type for now
+      //     }
+
+      //     // If it's already a struct type, return as is
+      //     if (type->isStructTy()) {
+      //       return type;
+      //     }
+
+      //     return type;
+      //   };
+
+      //   Type *normalizedDestType = normalizeType(destType);
+      //   Type *normalizedSrcType = normalizeType(srcType);
+
+      //   // Enhanced type comparison that handles both struct types and
+      //   // struct pointers
+      //   auto typesMatch = [](Type *type1, Type *type2) -> bool {
+      //     if (!type1 || !type2)
+      //       return false;
+
+      //     // Direct match
+      //     if (type1 == type2)
+      //       return true;
+
+      //     // Handle struct vs struct* cases
+      //     if (type1->isStructTy() && type2->isPointerTy()) {
+      //       // Can't safely get pointee type in newer LLVM, so we use
+      //       // string comparison
+      //       std::string type1Str, type2Str;
+      //       llvm::raw_string_ostream stream1(type1Str), stream2(type2Str);
+      //       type1->print(stream1);
+      //       type2->print(stream2);
+
+      //       // Check if type2 is a pointer to type1
+      //       return type2Str.find(type1Str + "*") != std::string::npos;
+      //     }
+
+      //     if (type2->isStructTy() && type1->isPointerTy()) {
+      //       // Check if type1 is a pointer to type2
+      //       std::string type1Str, type2Str;
+      //       llvm::raw_string_ostream stream1(type1Str), stream2(type2Str);
+      //       type1->print(stream1);
+      //       type2->print(stream2);
+
+      //       return type1Str.find(type2Str + "*") != std::string::npos;
+      //     }
+
+      //     return false;
+      //   };
+
+      //   //   totalMemCopyCalls++;
+
+      //   // Check what types we actually found (use normalized types)
+      //   bool destIsStruct =
+      //       normalizedDestType && normalizedDestType->isStructTy();
+      //   bool srcIsStruct = normalizedSrcType && normalizedSrcType->isStructTy();
+
+      //   if (destIsStruct && srcIsStruct) {
+      //     // bothStructCases++;
+      //     OP << "[BOTH STRUCTS] "; // << bothStructCases << "/" <<
+      //     // totalMemCopyCalls << "\n";
+      //   } else if (destIsStruct || srcIsStruct) {
+      //     // oneStructCases++;
+      //     OP << "[ONE STRUCT] Case "; // << oneStructCases << "/" <<
+      //     // totalMemCopyCalls << "\n";
+      //   } else {
+      //     // noStructCases++;
+      //     OP << "[NO STRUCTS] Case "; // << noStructCases << "/" <<
+      //     // totalMemCopyCalls << "\n";
+      //   }
+
+      //   if (normalizedDestType && normalizedSrcType &&
+      //       normalizedDestType->isStructTy() &&
+      //       normalizedSrcType->isStructTy()) {
+      //     OP << " Both dest and src are struct types:\n";
+      //     OP << "[Dest] " << *normalizedDestType << "\n";
+      //     OP << "[Src ]  " << *normalizedSrcType << "\n";
 
 
-              // if non of the condition applies
-              OP << "🚨 [CRITICAL] STRUCT-TO-STRUCT TYPE CONFUSION "
-                    "DETECTED!🚨\n";
+      //     // check if any of them are opaque pointer
+      //     // Check for opaque struct types
+      //     if (normalizedDestType->isStructTy() && dyn_cast<StructType>(normalizedDestType)->isOpaque()) {
+      //       OP << "🚨[CRITICAL] Exceptional condition: destination type is an opaque struct\n";
+      //       continue;
+      //     }
+      //     if (normalizedSrcType->isStructTy() && dyn_cast<StructType>(normalizedSrcType)->isOpaque()) {
+      //       OP << "🚨[CRITICAL] Exceptional condition: source type is an opaque struct\n";
+      //       continue;
+      //     }
 
-              // OP << "  Copying from: " << *normalizedSrcType << "\n";
-              // OP << "  Copying to:   " << *normalizedDestType << "\n";
-              // OP << "  Location: ";
-              // if (DILocation *Loc = I->getDebugLoc()) {
-              //   OP << Loc->getFilename() << ":" << Loc->getLine() << ":"
-              //      << Loc->getColumn() << "\n";
-              // } else {
-              //   OP << "Unknown location\n";
-              // }
-            }
-          }
-          // Check if dest and src types match using enhanced comparison
-          if (typesMatch(normalizedDestType, normalizedSrcType)) {
-            OP << "[Type Match] Same types detected\n";//: " << *normalizedDestType
-              //  << " and " << *normalizedSrcType << "\n";
-          } else if (normalizedDestType && normalizedSrcType) {
-            OP << "[Type Mismatch] Different types detected\n";
-            // if (normalizedDestType->isAggregateType() &&
-            //     normalizedSrcType->isAggregateType()) {
-            //   OP << "[Type Mismatch] Different aggregate types detected:\n";
-            //   OP << "  Dest type: " << *normalizedDestType << "\n";
-            //   OP << "  Src type: " << *normalizedSrcType << "\n";
-            // }
-          }
-        }
+      //     // Special case: Check for struct-to-struct type mismatch
+      //     //  (potential type confusion)
+      //     if (!typesMatch(normalizedDestType, normalizedSrcType)) {
+
+      //       // exceptional condition
+      //       // i) one is the son of the other
+      //       int fieldIdx1 = TyChain_src.front().second;
+      //       int fieldIdx2 = TyChain_dest.front().second;
+      //       StructType* sty_src=dyn_cast<StructType>(normalizedSrcType);
+      //       StructType* sty_dest=dyn_cast<StructType>(normalizedDestType);
+      //       if (fieldIdx1 == 0) {
+      //         // dest might be son of src
+      //         if (normalizedDestType == sty_src->getElementType(0)) {
+      //           OP << "⚠️  Exceptional condition: dest is son of src\n";
+      //           continue;
+      //         }
+      //       }
+      //       if (fieldIdx2 == 0) {
+      //         // src might be son of dest
+      //         if (normalizedSrcType == sty_dest->getElementType(0)) {
+      //           OP << "⚠️  Exceptional condition: src is son of dest\n";
+      //           continue;
+      //         }
+      //         // condition 2 one of the structs do not have fptr field.
+      //         if(!aggresiveCheckIfFptr(normalizedSrcType) && !aggresiveCheckIfFptr(normalizedDestType)){
+      //           OP << "⚠️  Exceptional condition: one struct does not have fptr "
+      //                 "field\n";
+      //           continue;
+      //         }
+      //         // condition 3 if struct type1 and struct type2 have the exactly
+      //         // same definition, every field is identical
+      //           StructType *st1 = dyn_cast<StructType>(normalizedSrcType);
+      //           StructType *st2 = dyn_cast<StructType>(normalizedDestType);
+      //           if (st1->getNumElements() == st2->getNumElements()) {
+      //             bool allFieldsMatch = true;
+      //             for (unsigned int idx = 0; idx < st1->getNumElements();
+      //                  idx++) {
+      //               if (st1->getElementType(idx) != st2->getElementType(idx)) {
+      //                 allFieldsMatch = false;
+      //                 break;
+      //               }
+      //             }
+      //             if (allFieldsMatch) {
+      //               OP << "⚠️  Exceptional condition: both struct types have "
+      //                     "identical definitions\n";
+      //               continue;
+      //             }
+      //           }
+
+
+      //         // if non of the condition applies
+      //         OP << "🚨 [CRITICAL] STRUCT-TO-STRUCT TYPE CONFUSION "
+      //               "DETECTED!🚨\n";
+
+      //         // OP << "  Copying from: " << *normalizedSrcType << "\n";
+      //         // OP << "  Copying to:   " << *normalizedDestType << "\n";
+      //         // OP << "  Location: ";
+      //         // if (DILocation *Loc = I->getDebugLoc()) {
+      //         //   OP << Loc->getFilename() << ":" << Loc->getLine() << ":"
+      //         //      << Loc->getColumn() << "\n";
+      //         // } else {
+      //         //   OP << "Unknown location\n";
+      //         // }
+      //       }
+      //     }
+      //     // Check if dest and src types match using enhanced comparison
+      //     if (typesMatch(normalizedDestType, normalizedSrcType)) {
+      //       OP << "[Type Match] Same types detected\n";//: " << *normalizedDestType
+      //         //  << " and " << *normalizedSrcType << "\n";
+      //     } else if (normalizedDestType && normalizedSrcType) {
+      //       OP << "[Type Mismatch] Different types detected\n";
+      //       // if (normalizedDestType->isAggregateType() &&
+      //       //     normalizedSrcType->isAggregateType()) {
+      //       //   OP << "[Type Mismatch] Different aggregate types detected:\n";
+      //       //   OP << "  Dest type: " << *normalizedDestType << "\n";
+      //       //   OP << "  Src type: " << *normalizedSrcType << "\n";
+      //       // }
+      //     }
+      //   }
       }
     }
   }
