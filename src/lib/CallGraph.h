@@ -40,7 +40,7 @@ class CallGraphPass :
 			TyPM(Ctx_) {
 
 				LoadElementsStructNameMap(Ctx->Modules);
-				OutputStructsWithFunctionPointers(Ctx->Modules);
+				CollectStructsWithFunctionPointers(Ctx->Modules);
 				MIdx = 0;
 
 				time_t my_time = time(NULL);

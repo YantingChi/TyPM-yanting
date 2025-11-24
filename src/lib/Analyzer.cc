@@ -221,6 +221,9 @@ int main(int argc, char **argv) {
 	// Print final results
 	PrintResults(&GlobalCtx);
 
+	// Print structs with function pointers (deduplicated)
+	PrintStructsWithFunctionPointers();
+
 	return 0;
 }
 

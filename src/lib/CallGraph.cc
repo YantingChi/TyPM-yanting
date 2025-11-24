@@ -50,18 +50,19 @@ int CallGraphPass::AnalysisPhase = 1;
 list<typeidx_t> TyChain;
 bool Complete = true;
 
+bool aggresiveCheckIfFptr(Type *parType) {
+  StructType *sty = dyn_cast<StructType>(parType);
 
-
-bool aggresiveCheckIfFptr(Type *parType){
-  StructType* sty= dyn_cast<StructType>(parType);
-
-  // Track visited struct types to avoid infinite loops with self-referential structs
-  std::set<StructType*> visitedStructs;
+  // Track visited struct types to avoid infinite loops with self-referential
+  // structs
+  std::set<StructType *> visitedStructs;
 
   // Check if the smaller struct has function pointer fields recursively
-  std::function<bool(Type*, std::set<StructType*>&)> hasRecursiveFunctionPointer =
-      [&](Type* ty, std::set<StructType*>& visited) -> bool {
-    if (!ty) return false;
+  std::function<bool(Type *, std::set<StructType *> &)>
+      hasRecursiveFunctionPointer =
+          [&](Type *ty, std::set<StructType *> &visited) -> bool {
+    if (!ty)
+      return false;
 
     // If it's a pointer type, get the pointed-to type
     if (ty->isPointerTy()) {
@@ -72,8 +73,10 @@ bool aggresiveCheckIfFptr(Type *parType){
       ty->print(stream);
       stream.flush();
 
-      // Check if it's a function pointer by looking for function signature pattern
-      if (typeStr.find("(") != std::string::npos && typeStr.find(")*") != std::string::npos) {
+      // Check if it's a function pointer by looking for function signature
+      // pattern
+      if (typeStr.find("(") != std::string::npos &&
+          typeStr.find(")*") != std::string::npos) {
         return true;
       }
       return false;
@@ -85,10 +88,11 @@ bool aggresiveCheckIfFptr(Type *parType){
     }
 
     // If it's a struct type, check all its fields recursively
-    if (StructType* structTy = dyn_cast<StructType>(ty)) {
+    if (StructType *structTy = dyn_cast<StructType>(ty)) {
       // Check if we've already visited this struct type (cycle detection)
       if (visited.find(structTy) != visited.end()) {
-        return false;  // Already visited, no function pointer found in previous visit
+        return false; // Already visited, no function pointer found in previous
+                      // visit
       }
 
       // Mark this struct as visited
@@ -96,13 +100,14 @@ bool aggresiveCheckIfFptr(Type *parType){
 
       // Check all fields of the struct
       for (unsigned i = 0; i < structTy->getNumElements(); ++i) {
-        Type* fieldType = structTy->getElementType(i);
+        Type *fieldType = structTy->getElementType(i);
         if (hasRecursiveFunctionPointer(fieldType, visited)) {
           return true;
         }
       }
 
-      // Remove from visited set after checking (allows checking the same struct in different paths)
+      // Remove from visited set after checking (allows checking the same struct
+      // in different paths)
       visited.erase(structTy);
     }
 
@@ -111,7 +116,6 @@ bool aggresiveCheckIfFptr(Type *parType){
 
   return hasRecursiveFunctionPointer(sty, visitedStructs);
 }
-
 
 void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
 
@@ -329,8 +333,6 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
           OP << "[Dest] " << *normalizedDestType << "\n";
           OP << "[Src ]  " << *normalizedSrcType << "\n";
 
-
-
           // Special case: Check for struct-to-struct type mismatch
           //  (potential type confusion)
           if (!typesMatch(normalizedDestType, normalizedSrcType)) {
@@ -339,8 +341,8 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
             // i) one is the son of the other
             int fieldIdx1 = TyChain_src.front().second;
             int fieldIdx2 = TyChain_dest.front().second;
-            StructType* sty_src=dyn_cast<StructType>(normalizedSrcType);
-            StructType* sty_dest=dyn_cast<StructType>(normalizedDestType);
+            StructType *sty_src = dyn_cast<StructType>(normalizedSrcType);
+            StructType *sty_dest = dyn_cast<StructType>(normalizedDestType);
             if (fieldIdx1 == 0) {
               // dest might be son of src
               if (normalizedDestType == sty_src->getElementType(0)) {
@@ -355,31 +357,30 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
                 continue;
               }
               // condition 2 one of the structs do not have fptr field.
-              if(!aggresiveCheckIfFptr(normalizedSrcType) && !aggresiveCheckIfFptr(normalizedDestType)){
+              if (!aggresiveCheckIfFptr(normalizedSrcType) &&
+                  !aggresiveCheckIfFptr(normalizedDestType)) {
                 OP << "⚠️  Exceptional condition: one struct does not have fptr "
                       "field\n";
                 continue;
               }
               // condition 3 if struct type1 and struct type2 have the exactly
               // same definition, every field is identical
-                StructType *st1 = dyn_cast<StructType>(normalizedSrcType);
-                StructType *st2 = dyn_cast<StructType>(normalizedDestType);
-                if (st1->getNumElements() == st2->getNumElements()) {
-                  bool allFieldsMatch = true;
-                  for (unsigned int idx = 0; idx < st1->getNumElements();
-                       idx++) {
-                    if (st1->getElementType(idx) != st2->getElementType(idx)) {
-                      allFieldsMatch = false;
-                      break;
-                    }
-                  }
-                  if (allFieldsMatch) {
-                    OP << "⚠️  Exceptional condition: both struct types have "
-                          "identical definitions\n";
-                    continue;
+              StructType *st1 = dyn_cast<StructType>(normalizedSrcType);
+              StructType *st2 = dyn_cast<StructType>(normalizedDestType);
+              if (st1->getNumElements() == st2->getNumElements()) {
+                bool allFieldsMatch = true;
+                for (unsigned int idx = 0; idx < st1->getNumElements(); idx++) {
+                  if (st1->getElementType(idx) != st2->getElementType(idx)) {
+                    allFieldsMatch = false;
+                    break;
                   }
                 }
-
+                if (allFieldsMatch) {
+                  OP << "⚠️  Exceptional condition: both struct types have "
+                        "identical definitions\n";
+                  continue;
+                }
+              }
 
               // if non of the condition applies
               OP << "🚨 [CRITICAL] STRUCT-TO-STRUCT TYPE CONFUSION "
@@ -398,8 +399,11 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
           }
           // Check if dest and src types match using enhanced comparison
           if (typesMatch(normalizedDestType, normalizedSrcType)) {
-            OP << "[Type Match] Same types detected\n";//: " << *normalizedDestType
-              //  << " and " << *normalizedSrcType << "\n";
+            OP << "[Type Match] Same types detected\n"; //: " <<
+                                                        //: *normalizedDestType
+                                                        //  << " and " <<
+                                                        //  *normalizedSrcType
+                                                        //  << "\n";
           } else if (normalizedDestType && normalizedSrcType) {
             OP << "[Type Mismatch] Different types detected\n";
             // if (normalizedDestType->isAggregateType() &&
@@ -414,7 +418,6 @@ void CallGraphPass::checkMemoryRelatedInsts_MLTA(Function *F, Module *M) {
     }
   }
 }
-
 
 bool CallGraphPass::doInitialization(Module *M) {
 
@@ -877,9 +880,6 @@ void checkMemoryRelatedInsts(Function *F, Module *M) {
   }
 }
 
-
-
-
 void CallGraphPass::PhaseMLTA(Function *F) {
 
   // Unroll loops
@@ -1151,7 +1151,16 @@ bool CallGraphPass::doModulePass(Module *M) {
 
     if (F->isDeclaration() || F->isIntrinsic())
       continue;
-    checkMemoryRelatedInsts_MLTA(F, M);
+
+    // Check for casts involving structs with function pointers
+    for (inst_iterator i = inst_begin(F), e = inst_end(F); i != e; ++i) {
+      Instruction *I = &*i;
+      if (CastInst *CI = dyn_cast<CastInst>(I)) {
+        checkCastInvolvingStructWithFptr(CI, M);
+      }
+    }
+
+    // checkMemoryRelatedInsts_MLTA(F, M);
 
     //     // Phase 1: Multi-layer type analysis
     //     if (AnalysisPhase == 1) {

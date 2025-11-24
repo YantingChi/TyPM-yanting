@@ -109,10 +109,16 @@ int64_t getGEPOffset(const Value *V, const DataLayout *DL);
 void LoadElementsStructNameMap(
 		vector<pair<Module*, StringRef>> &Modules);
 
-void OutputStructsWithFunctionPointers(
+void CollectStructsWithFunctionPointers(
 		vector<pair<Module*, StringRef>> &Modules);
 
+void PrintStructsWithFunctionPointers();
+
 bool aggresiveCheckIfFptr(Type *parType);
+
+bool typeInvolvesStructWithFptr(Type *Ty);
+
+void checkCastInvolvingStructWithFptr(CastInst *CI, Module *M);
 
 //
 // Common data structures
