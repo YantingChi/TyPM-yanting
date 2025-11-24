@@ -54,10 +54,15 @@ bool Complete = true;
 
 bool aggresiveCheckIfFptr(Type *parType){
   StructType* sty= dyn_cast<StructType>(parType);
+
+  // Track visited struct types to avoid infinite loops with self-referential structs
+  std::set<StructType*> visitedStructs;
+
   // Check if the smaller struct has function pointer fields recursively
-  std::function<bool(Type*)> hasRecursiveFunctionPointer = [&](Type* ty) -> bool {
+  std::function<bool(Type*, std::set<StructType*>&)> hasRecursiveFunctionPointer =
+      [&](Type* ty, std::set<StructType*>& visited) -> bool {
     if (!ty) return false;
-    
+
     // If it's a pointer type, get the pointed-to type
     if (ty->isPointerTy()) {
       // For opaque pointers in newer LLVM, we can't easily get the pointee type
@@ -66,33 +71,45 @@ bool aggresiveCheckIfFptr(Type *parType){
       llvm::raw_string_ostream stream(typeStr);
       ty->print(stream);
       stream.flush();
-      
+
       // Check if it's a function pointer by looking for function signature pattern
       if (typeStr.find("(") != std::string::npos && typeStr.find(")*") != std::string::npos) {
         return true;
       }
       return false;
     }
-    
+
     // If it's a function type
     if (ty->isFunctionTy()) {
       return true;
     }
-    
+
     // If it's a struct type, check all its fields recursively
     if (StructType* structTy = dyn_cast<StructType>(ty)) {
+      // Check if we've already visited this struct type (cycle detection)
+      if (visited.find(structTy) != visited.end()) {
+        return false;  // Already visited, no function pointer found in previous visit
+      }
+
+      // Mark this struct as visited
+      visited.insert(structTy);
+
+      // Check all fields of the struct
       for (unsigned i = 0; i < structTy->getNumElements(); ++i) {
         Type* fieldType = structTy->getElementType(i);
-        if (hasRecursiveFunctionPointer(fieldType)) {
+        if (hasRecursiveFunctionPointer(fieldType, visited)) {
           return true;
         }
       }
+
+      // Remove from visited set after checking (allows checking the same struct in different paths)
+      visited.erase(structTy);
     }
-    
+
     return false;
   };
 
-  return hasRecursiveFunctionPointer(sty);
+  return hasRecursiveFunctionPointer(sty, visitedStructs);
 }
 
 

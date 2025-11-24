@@ -364,6 +364,7 @@ Argument *getParamByArgNo(Function *F, int8_t ArgNo) {
 	return ai;
 }
 
+// elemementStructMap is useful 
 void LoadElementsStructNameMap(
 		vector<pair<Module*, StringRef>> &Modules) {
 
@@ -374,9 +375,87 @@ void LoadElementsStructNameMap(
 				continue;
 
 			string strSTy = structTyStr(STy);
-			elementsStructNameMap[strSTy].insert(STy->getName());  
+			elementsStructNameMap[strSTy].insert(STy->getName());
 		}
 	}
+}
+
+void OutputStructsWithFunctionPointers(
+		vector<pair<Module*, StringRef>> &Modules) {
+
+	OP << "\n============================================================\n";
+	OP << "Structs Containing Function Pointers\n";
+	OP << "============================================================\n\n";
+
+	unsigned structCount = 0;
+
+	for (auto M : Modules) {
+		Module *Mod = M.first;
+		StringRef ModName = M.second;
+
+		for (auto STy : Mod->getIdentifiedStructTypes()) {
+			// Skip opaque struct types (forward declarations without definition)
+			if (STy->isOpaque())
+				continue;
+
+			// Check if this struct contains function pointers (directly or indirectly)
+			if (aggresiveCheckIfFptr(STy)) {
+				++structCount;
+
+				// Output struct name
+				OP << "[" << (unsigned)structCount << "] ";
+				OP << KGRN << "Struct Name: " << KNRM;
+				if (STy->hasName()) {
+					OP << STy->getName() << "\n";
+				} else {
+					OP << "<anonymous>\n";
+				}
+
+				// Output module/file location
+				OP << "    " << KBLU << "Module: " << KNRM << ModName << "\n";
+
+				// Output struct definition (field types)
+				OP << "    " << KYEL << "Definition:\n" << KNRM;
+				OP << "    struct ";
+				if (STy->hasName()) {
+					OP << STy->getName();
+				}
+				OP << " {\n";
+
+				unsigned numElements = STy->getNumElements();
+				for (unsigned i = 0; i < numElements; ++i) {
+					Type *fieldType = STy->getElementType(i);
+					string fieldTypeStr;
+					raw_string_ostream rso(fieldTypeStr);
+					fieldType->print(rso);
+					rso.flush();
+
+					OP << "        [" << i << "] " << fieldTypeStr;
+
+					// Mark if this field is a function pointer
+					if (fieldType->isPointerTy()) {
+						string typeStr;
+						raw_string_ostream stream(typeStr);
+						fieldType->print(stream);
+						stream.flush();
+						if (typeStr.find("(") != string::npos && typeStr.find(")*") != string::npos) {
+							OP << KRED << "  <-- FUNCTION POINTER" << KNRM;
+						}
+					}
+					OP << "\n";
+				}
+				OP << "    }\n";
+
+				// Output total size information
+				OP << "    " << KCYN << "Number of fields: " << KNRM << numElements << "\n";
+				OP << "\n";
+			}
+		}
+	}
+
+	OP << "============================================================\n";
+	OP << "Total structs with function pointers: " << (unsigned)structCount << "\n";
+	OP << "============================================================\n\n";
 }
 
 void cleanString(string &str) {
@@ -504,17 +583,32 @@ size_t typeHash(Type *Ty) {
 	string ty_str;
 
 	if (StructType *STy = dyn_cast<StructType>(Ty)) {
-		// TODO: Use more but reliable information
-		// FIXME: A few cases may not even have a name
+		string layoutSig;
+		if (!STy->isOpaque()) {
+			layoutSig = structTyStr(STy);
+		}
+
 		if (STy->hasName()) {
 			ty_str = STy->getName().str();
-		}
-		else {
-			string sstr = structTyStr(STy);
-			if (elementsStructNameMap.find(sstr) 
-					!= elementsStructNameMap.end()) {
-				ty_str = elementsStructNameMap[sstr].begin()->str();
+			if (!layoutSig.empty()) {
+				ty_str.push_back('#');
+				ty_str += layoutSig;
 			}
+		} else if (!layoutSig.empty()) {
+			ty_str = layoutSig;
+			auto It = elementsStructNameMap.find(layoutSig);
+			if (It != elementsStructNameMap.end() && !It->second.empty()) {
+				ty_str.push_back('#');
+				ty_str += It->second.begin()->str();
+			}
+		}
+
+		if (ty_str.empty()) {
+			raw_string_ostream rso(sig);
+			STy->print(rso);
+			ty_str = rso.str();
+			string::iterator end_pos = remove(ty_str.begin(), ty_str.end(), ' ');
+			ty_str.erase(end_pos, ty_str.end());
 		}
 	}
 #ifdef SOUND_MODE
@@ -590,4 +684,3 @@ int64_t getGEPOffset(const Value *V, const DataLayout *DL) {
 	offset += DL->getIndexedOffsetInType(ptrTy, indexOps);
 	return offset;
 }
-

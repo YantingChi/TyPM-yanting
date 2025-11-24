@@ -36,10 +36,11 @@ class CallGraphPass :
 		static int AnalysisPhase;
 
 		CallGraphPass(GlobalContext *Ctx_)
-			: IterativeModulePass(Ctx_, "CallGraph"), 
+			: IterativeModulePass(Ctx_, "CallGraph"),
 			TyPM(Ctx_) {
 
 				LoadElementsStructNameMap(Ctx->Modules);
+				OutputStructsWithFunctionPointers(Ctx->Modules);
 				MIdx = 0;
 
 				time_t my_time = time(NULL);
